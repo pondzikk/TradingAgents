@@ -3,7 +3,7 @@ from datetime import datetime
 from dateutil.relativedelta import relativedelta
 import yfinance as yf
 import os
-from .stockstats_utils import StockstatsUtils
+from .stockstats_utils import StockstatsUtils, yf_download_lock
 
 def get_YFin_data_online(
     symbol: Annotated[str, "ticker symbol of the company"],
@@ -211,6 +211,9 @@ def _get_stock_stats_bulk(
                     f"{symbol}-YFin-data-2015-01-01-2025-03-25.csv",
                 )
             )
+            # Robust date normalization for local data too
+            data["Date"] = pd.to_datetime(data["Date"], errors="coerce")
+            data = data.dropna(subset=["Date"])
             df = wrap(data)
         except FileNotFoundError:
             raise Exception("Stockstats fail: Yahoo Finance data not fetched yet!")
@@ -233,21 +236,36 @@ def _get_stock_stats_bulk(
         
         if os.path.exists(data_file):
             data = pd.read_csv(data_file)
-            data["Date"] = pd.to_datetime(data["Date"])
         else:
-            data = yf.download(
-                symbol,
-                start=start_date_str,
-                end=end_date_str,
-                multi_level_index=False,
-                progress=False,
-                auto_adjust=True,
-            )
-            data = data.reset_index()
-            data.to_csv(data_file, index=False)
+            with yf_download_lock:
+                # Double-check after acquiring lock
+                if os.path.exists(data_file):
+                    data = pd.read_csv(data_file)
+                else:
+                    data = yf.download(
+                        symbol,
+                        start=start_date_str,
+                        end=end_date_str,
+                        multi_level_index=False,
+                        progress=False,
+                        auto_adjust=True,
+                    )
+                    data = data.reset_index()
+                    data.to_csv(data_file, index=False)
         
+        # Robust date normalization: coerce bad values, drop NaT, strip tz
+        data["Date"] = pd.to_datetime(data["Date"], errors="coerce")
+        data = data.dropna(subset=["Date"])
+        if len(data) > 0 and hasattr(data["Date"].dt, "tz") and data["Date"].dt.tz is not None:
+            data["Date"] = data["Date"].dt.tz_localize(None)
+        data["Date"] = data["Date"].dt.normalize()
+
         df = wrap(data)
-        df["Date"] = df["Date"].dt.strftime("%Y-%m-%d")
+        # After wrap(), Date may no longer be datetime — re-parse safely
+        try:
+            df["Date"] = pd.to_datetime(df["Date"], errors="coerce").dt.strftime("%Y-%m-%d")
+        except Exception:
+            df["Date"] = df["Date"].astype(str).str[:10]
     
     # Calculate the indicator for all rows at once
     df[indicator]  # This triggers stockstats to calculate the indicator

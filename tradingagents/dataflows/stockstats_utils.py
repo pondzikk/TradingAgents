@@ -3,8 +3,12 @@ import yfinance as yf
 from stockstats import wrap
 from typing import Annotated
 import os
+import threading
 from .config import get_config
 
+# Global lock: yfinance yf.download() is NOT thread-safe — concurrent
+# calls return cross-contaminated data. Shared with y_finance.py.
+yf_download_lock = threading.Lock()
 
 class StockstatsUtils:
     @staticmethod
@@ -37,21 +41,37 @@ class StockstatsUtils:
 
         if os.path.exists(data_file):
             data = pd.read_csv(data_file)
-            data["Date"] = pd.to_datetime(data["Date"])
         else:
-            data = yf.download(
-                symbol,
-                start=start_date_str,
-                end=end_date_str,
-                multi_level_index=False,
-                progress=False,
-                auto_adjust=True,
-            )
-            data = data.reset_index()
-            data.to_csv(data_file, index=False)
+            with yf_download_lock:
+                # Double-check after acquiring lock (another thread may have created it)
+                if os.path.exists(data_file):
+                    data = pd.read_csv(data_file)
+                else:
+                    data = yf.download(
+                        symbol,
+                        start=start_date_str,
+                        end=end_date_str,
+                        multi_level_index=False,
+                        progress=False,
+                        auto_adjust=True,
+                    )
+                    data = data.reset_index()
+                    data.to_csv(data_file, index=False)
+
+        # Robust date normalization: coerce bad values (e.g. fractional-second
+        # artifacts like '859375'), drop NaT rows, strip timezone, normalize to midnight
+        data["Date"] = pd.to_datetime(data["Date"], errors="coerce")
+        data = data.dropna(subset=["Date"])
+        if len(data) > 0 and hasattr(data["Date"].dt, "tz") and data["Date"].dt.tz is not None:
+            data["Date"] = data["Date"].dt.tz_localize(None)
+        data["Date"] = data["Date"].dt.normalize()
 
         df = wrap(data)
-        df["Date"] = df["Date"].dt.strftime("%Y-%m-%d")
+        # After wrap(), Date may no longer be datetime — re-parse safely
+        try:
+            df["Date"] = pd.to_datetime(df["Date"], errors="coerce").dt.strftime("%Y-%m-%d")
+        except Exception:
+            df["Date"] = df["Date"].astype(str).str[:10]
         curr_date_str = curr_date_dt.strftime("%Y-%m-%d")
 
         df[indicator]  # trigger stockstats to calculate the indicator
