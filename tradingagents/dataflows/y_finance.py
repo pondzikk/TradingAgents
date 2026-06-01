@@ -14,6 +14,9 @@ def get_YFin_data_online(
     datetime.strptime(start_date, "%Y-%m-%d")
     datetime.strptime(end_date, "%Y-%m-%d")
 
+    # Normalize crypto slash-form (e.g. "AVAX/USD") to yfinance dash-form ("AVAX-USD")
+    symbol = symbol.replace("/", "-")
+
     # Create ticker object
     ticker = yf.Ticker(symbol.upper())
 
@@ -198,7 +201,10 @@ def _get_stock_stats_bulk(
     import pandas as pd
     from stockstats import wrap
     import os
-    
+
+    # Normalize crypto slash-form (e.g. "AVAX/USD") to yfinance dash-form ("AVAX-USD")
+    symbol = symbol.replace("/", "-")
+
     config = get_config()
     online = config["data_vendors"]["technical_indicators"] != "local"
     

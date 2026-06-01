@@ -21,6 +21,9 @@ class StockstatsUtils:
             str, "curr date for retrieving stock price data, YYYY-mm-dd"
         ],
     ):
+        # Normalize crypto slash-form (e.g. "AVAX/USD") to yfinance dash-form ("AVAX-USD")
+        symbol = symbol.replace("/", "-")
+
         config = get_config()
 
         today_date = pd.Timestamp.today()
