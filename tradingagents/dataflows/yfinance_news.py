@@ -63,7 +63,7 @@ def get_news_yfinance(
         Formatted string containing news articles
     """
     try:
-        stock = yf.Ticker(ticker)
+        stock = yf.Ticker(ticker.replace("/", "-"))  # crypto slash->dash
         news = stock.get_news(count=20)
 
         if not news:
