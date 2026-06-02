@@ -1,9 +1,12 @@
 from typing import Annotated
 from datetime import datetime
 from dateutil.relativedelta import relativedelta
+import logging
 import yfinance as yf
 import os
 from .stockstats_utils import StockstatsUtils, yf_download_lock
+
+logger = logging.getLogger(__name__)
 
 def get_YFin_data_online(
     symbol: Annotated[str, "ticker symbol of the company"],
@@ -132,8 +135,14 @@ def get_stock_stats_indicators_window(
     }
 
     if indicator not in best_ind_params:
-        raise ValueError(
-            f"Indicator {indicator} is not supported. Please choose from: {list(best_ind_params.keys())}"
+        logger.warning(
+            "Skipping unsupported indicator %r; valid indicators: %s",
+            indicator,
+            list(best_ind_params.keys()),
+        )
+        return (
+            f"[skipped] Indicator '{indicator}' is not supported; "
+            f"valid: {list(best_ind_params.keys())}"
         )
 
     end_date = curr_date

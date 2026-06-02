@@ -1,4 +1,8 @@
+import logging
+
 from .alpha_vantage_common import _make_api_request
+
+logger = logging.getLogger(__name__)
 
 def get_indicator(
     symbol: str,
@@ -58,8 +62,14 @@ def get_indicator(
     }
 
     if indicator not in supported_indicators:
-        raise ValueError(
-            f"Indicator {indicator} is not supported. Please choose from: {list(supported_indicators.keys())}"
+        logger.warning(
+            "Skipping unsupported indicator %r; valid indicators: %s",
+            indicator,
+            list(supported_indicators.keys()),
+        )
+        return (
+            f"[skipped] Indicator '{indicator}' is not supported; "
+            f"valid: {list(supported_indicators.keys())}"
         )
 
     curr_date_dt = datetime.strptime(curr_date, "%Y-%m-%d")
